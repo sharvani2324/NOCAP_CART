@@ -1,0 +1,156 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --nocap-black: #151515;
+  --nocap-graphite: #252525;
+  --nocap-charcoal: #252525;
+  --nocap-champagne: #C8B99A;
+  --nocap-ivory: #F3EFE7;
+  --nocap-stone: #A9A39A;
+  color-scheme: dark;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--nocap-black);
+    color: var(--nocap-ivory);
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  }
+
+  h1,
+  h2,
+  .font-display {
+    font-family: 'Fraunces', Georgia, serif;
+  }
+
+  select option {
+    background-color: var(--nocap-graphite);
+    color: var(--nocap-ivory);
+  }
+}
+
+/* Dark luxury scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--nocap-black);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--nocap-graphite);
+  border: 1px solid rgba(200, 185, 154, 0.22);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--nocap-champagne);
+}
+
+/* Homepage editorial motion & circular orbit utilities */
+@keyframes nocapFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes nocapOrbitSpinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes nocapOrbitSpinReverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes nocapOrbGlow {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.6;
+    transform: scale(1.04);
+  }
+}
+
+.nocap-enter {
+  animation: nocapFadeUp 0.78s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.nocap-enter-delay-1 {
+  animation: nocapFadeUp 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+}
+
+.nocap-enter-delay-2 {
+  animation: nocapFadeUp 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both;
+}
+
+.nocap-enter-delay-3 {
+  animation: nocapFadeUp 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.3s both;
+}
+
+.nocap-orb-glow {
+  animation: nocapOrbGlow 7s ease-in-out infinite;
+}
+
+.nocap-spin-slow {
+  animation: nocapOrbitSpinSlow 64s linear infinite;
+}
+
+.nocap-spin-reverse {
+  animation: nocapOrbitSpinReverse 48s linear infinite;
+}
+
+.nocap-reveal {
+  opacity: 0;
+  transform: translateY(24px);
+  transition:
+    opacity 0.75s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nocap-reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nocap-enter,
+  .nocap-enter-delay-1,
+  .nocap-enter-delay-2,
+  .nocap-enter-delay-3,
+  .nocap-orb-glow,
+  .nocap-spin-slow,
+  .nocap-spin-reverse {
+    animation: none !important;
+  }
+  .nocap-orbit-motion {
+    transition: none !important;
+  }
+  .nocap-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+}
