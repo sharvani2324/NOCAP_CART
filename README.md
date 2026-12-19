@@ -10,7 +10,7 @@
 | Problem | The Conversational Shopping Assistant That Doesn't Lie |
 | Retailer | Saffron Retail Group (fictional, synthetic dataset) |
 | GitHub | [NOCAP_CART](https://github.com/sharvani2324/NOCAP_CART) |
-| Frontend deployment | [Netlify](https://cheery-babka-85ff0f.netlify.app) |
+| Frontend deployment | VERCEL
 | Backend deployment | [Render](https://nocap-cart-api.onrender.com) (configured; live integration must be verified) |
 | Submission file | `submission/R3_predictions.jsonl` |
 
