@@ -45,25 +45,81 @@ function buildSelectOptions(
   return list
 }
 
+interface SavedDiscoveryFilters {
+  query: string
+  category: string
+  subCategory: string
+  brand: string
+  material: string
+  colour: string
+  size: string
+  minPrice: string
+  maxPrice: string
+  inStockOnly: boolean
+  sortBy: string
+  page: number
+}
+
+function loadSavedFilters(): SavedDiscoveryFilters {
+  try {
+    const raw = typeof window !== 'undefined' ? window.sessionStorage.getItem('nocap:discovery_filters') : null
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SavedDiscoveryFilters>
+      return {
+        query: typeof parsed.query === 'string' ? parsed.query : '',
+        category: typeof parsed.category === 'string' ? parsed.category : '',
+        subCategory: typeof parsed.subCategory === 'string' ? parsed.subCategory : '',
+        brand: typeof parsed.brand === 'string' ? parsed.brand : '',
+        material: typeof parsed.material === 'string' ? parsed.material : '',
+        colour: typeof parsed.colour === 'string' ? parsed.colour : '',
+        size: typeof parsed.size === 'string' ? parsed.size : '',
+        minPrice: typeof parsed.minPrice === 'string' ? parsed.minPrice : '',
+        maxPrice: typeof parsed.maxPrice === 'string' ? parsed.maxPrice : '',
+        inStockOnly: Boolean(parsed.inStockOnly),
+        sortBy: typeof parsed.sortBy === 'string' ? parsed.sortBy : 'relevance',
+        page: typeof parsed.page === 'number' && parsed.page >= 0 ? parsed.page : 0,
+      }
+    }
+  } catch {
+    // ignore storage parse failure
+  }
+  return {
+    query: '',
+    category: '',
+    subCategory: '',
+    brand: '',
+    material: '',
+    colour: '',
+    size: '',
+    minPrice: '',
+    maxPrice: '',
+    inStockOnly: false,
+    sortBy: 'relevance',
+    page: 0,
+  }
+}
+
 export const ProductDiscoveryPage: React.FC = () => {
   const { setDiscoveryResults, discoveryCommand } = useApp()
+  const [savedInitial] = useState<SavedDiscoveryFilters>(() => loadSavedFilters())
+  const hasVoiceCmdOnMount = Boolean(discoveryCommand)
   const [facets, setFacets] = useState<CatalogueFacets>(() => ({
     ...EMPTY_FACETS,
     ...(discoveryCommand?.preloadedResponse?.facets || {}),
   }))
 
-  const [query, setQuery] = useState(() => discoveryCommand?.query ?? '')
-  const [category, setCategory] = useState('')
-  const [subCategory, setSubCategory] = useState('')
-  const [brand, setBrand] = useState('')
-  const [material, setMaterial] = useState('')
-  const [colour, setColour] = useState('')
-  const [size, setSize] = useState('')
-  const [minPrice, setMinPrice] = useState(() => discoveryCommand?.minPrice ?? '')
-  const [maxPrice, setMaxPrice] = useState(() => discoveryCommand?.maxPrice ?? '')
-  const [inStockOnly, setInStockOnly] = useState(false)
-  const [sortBy, setSortBy] = useState<string>(() => discoveryCommand?.sortBy ?? 'relevance')
-  const [page, setPage] = useState(0)
+  const [query, setQuery] = useState(() => (hasVoiceCmdOnMount ? (discoveryCommand?.query ?? '') : savedInitial.query))
+  const [category, setCategory] = useState(() => (hasVoiceCmdOnMount ? (discoveryCommand?.category ?? '') : savedInitial.category))
+  const [subCategory, setSubCategory] = useState(() => (hasVoiceCmdOnMount ? (discoveryCommand?.subCategory ?? '') : savedInitial.subCategory))
+  const [brand, setBrand] = useState(() => (hasVoiceCmdOnMount ? (discoveryCommand?.brand ?? '') : savedInitial.brand))
+  const [material, setMaterial] = useState(() => (hasVoiceCmdOnMount ? (discoveryCommand?.material ?? '') : savedInitial.material))
+  const [colour, setColour] = useState(() => (hasVoiceCmdOnMount ? (discoveryCommand?.colour ?? '') : savedInitial.colour))
+  const [size, setSize] = useState(() => (hasVoiceCmdOnMount ? (discoveryCommand?.size ?? '') : savedInitial.size))
+  const [minPrice, setMinPrice] = useState(() => (hasVoiceCmdOnMount ? (discoveryCommand?.minPrice ?? '') : savedInitial.minPrice))
+  const [maxPrice, setMaxPrice] = useState(() => (hasVoiceCmdOnMount ? (discoveryCommand?.maxPrice ?? '') : savedInitial.maxPrice))
+  const [inStockOnly, setInStockOnly] = useState(() => (hasVoiceCmdOnMount ? false : savedInitial.inStockOnly))
+  const [sortBy, setSortBy] = useState<string>(() => (hasVoiceCmdOnMount ? (discoveryCommand?.sortBy ?? 'relevance') : savedInitial.sortBy))
+  const [page, setPage] = useState(() => (hasVoiceCmdOnMount ? 0 : savedInitial.page))
 
   const [items, setItems] = useState<Product[]>(() => discoveryCommand?.preloadedResponse?.items ?? [])
   const [total, setTotal] = useState(() => discoveryCommand?.preloadedResponse?.total ?? 0)
@@ -80,12 +136,12 @@ export const ProductDiscoveryPage: React.FC = () => {
     discoveryCommand?.preloadedResponse
       ? JSON.stringify({
           query: (discoveryCommand.query ?? '').trim(),
-          category: null,
-          sub_category: null,
-          brand: null,
-          material: null,
-          colour: null,
-          size: null,
+          category: discoveryCommand.category || null,
+          sub_category: discoveryCommand.subCategory || null,
+          brand: discoveryCommand.brand || null,
+          material: discoveryCommand.material || null,
+          colour: discoveryCommand.colour || null,
+          size: discoveryCommand.size || null,
           min_price: discoveryCommand.minPrice ? Math.floor(Number(discoveryCommand.minPrice)) : null,
           max_price: discoveryCommand.maxPrice ? Math.floor(Number(discoveryCommand.maxPrice)) : null,
           in_stock_only: false,
@@ -95,7 +151,8 @@ export const ProductDiscoveryPage: React.FC = () => {
         })
       : '',
   )
-  const prevTextKeyRef = useRef<string>(`${discoveryCommand?.query ?? ''}|${discoveryCommand?.minPrice ?? ''}|${discoveryCommand?.maxPrice ?? ''}`)
+  const initialPageRef = useRef<number>(hasVoiceCmdOnMount ? 0 : savedInitial.page)
+  const prevTextKeyRef = useRef<string>(`${query}|${minPrice}|${maxPrice}`)
   const hasMountedRef = useRef(false)
   const skipPreloadedSearchRef = useRef(Boolean(discoveryCommand?.preloadedResponse))
   const handledNonceRef = useRef<number | null>(discoveryCommand?.nonce ?? null)
@@ -245,8 +302,10 @@ export const ProductDiscoveryPage: React.FC = () => {
     }
 
     if (!hasMountedRef.current || !textChanged) {
+      const startPage = !hasMountedRef.current ? initialPageRef.current : 0
       hasMountedRef.current = true
-      void runSearch(0)
+      initialPageRef.current = 0
+      void runSearch(startPage)
       return
     }
 
@@ -288,9 +347,56 @@ export const ProductDiscoveryPage: React.FC = () => {
   }, [items, setDiscoveryResults])
 
   useEffect(() => {
+    try {
+      window.sessionStorage.setItem(
+        'nocap:discovery_filters',
+        JSON.stringify({
+          query,
+          category,
+          subCategory,
+          brand,
+          material,
+          colour,
+          size,
+          minPrice,
+          maxPrice,
+          inStockOnly,
+          sortBy,
+          page,
+        }),
+      )
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [query, category, subCategory, brand, material, colour, size, minPrice, maxPrice, inStockOnly, sortBy, page])
+
+  useEffect(() => {
+    if (facets.total_products > 0) return
+    let active = true
+    api.getFacets()
+      .then((res) => {
+        if (active && res && res.total_products > 0) {
+          setFacets((prev) => ({ ...prev, ...res }))
+        }
+      })
+      .catch(() => {
+        // runSearch handles user-facing error banner
+      })
+    return () => {
+      active = false
+    }
+  }, [facets.total_products])
+
+  useEffect(() => {
     if (!discoveryCommand || discoveryCommand.nonce === handledNonceRef.current) return
     handledNonceRef.current = discoveryCommand.nonce
     const nextQuery = typeof discoveryCommand.query === 'string' ? discoveryCommand.query : ''
+    const nextCat = discoveryCommand.category ?? ''
+    const nextSub = discoveryCommand.subCategory ?? ''
+    const nextBrand = discoveryCommand.brand ?? ''
+    const nextMat = discoveryCommand.material ?? ''
+    const nextCol = discoveryCommand.colour ?? ''
+    const nextSize = discoveryCommand.size ?? ''
     const nextMin = typeof discoveryCommand.minPrice === 'string' ? discoveryCommand.minPrice : ''
     const nextMax = typeof discoveryCommand.maxPrice === 'string' ? discoveryCommand.maxPrice : ''
     const nextSort = discoveryCommand.sortBy || 'relevance'
@@ -298,29 +404,28 @@ export const ProductDiscoveryPage: React.FC = () => {
     if (discoveryCommand.reset) {
       resetFilters()
     }
-    if (typeof discoveryCommand.query === 'string') {
-      setQuery(nextQuery)
-    }
-    if (typeof discoveryCommand.minPrice === 'string') {
-      setMinPrice(nextMin)
-    }
-    if (typeof discoveryCommand.maxPrice === 'string') {
-      setMaxPrice(nextMax)
-    }
-    if (discoveryCommand.sortBy) {
-      setSortBy(nextSort)
-    }
+    if (typeof discoveryCommand.query === 'string') setQuery(nextQuery)
+    if (discoveryCommand.category !== undefined) setCategory(nextCat)
+    if (discoveryCommand.subCategory !== undefined) setSubCategory(nextSub)
+    if (discoveryCommand.brand !== undefined) setBrand(nextBrand)
+    if (discoveryCommand.material !== undefined) setMaterial(nextMat)
+    if (discoveryCommand.colour !== undefined) setColour(nextCol)
+    if (discoveryCommand.size !== undefined) setSize(nextSize)
+    if (typeof discoveryCommand.minPrice === 'string') setMinPrice(nextMin)
+    if (typeof discoveryCommand.maxPrice === 'string') setMaxPrice(nextMax)
+    if (discoveryCommand.sortBy) setSortBy(nextSort)
+
     if (discoveryCommand.preloadedResponse) {
       skipPreloadedSearchRef.current = true
       prevTextKeyRef.current = `${nextQuery}|${nextMin}|${nextMax}`
       lastFetchedKeyRef.current = JSON.stringify({
         query: nextQuery.trim(),
-        category: null,
-        sub_category: null,
-        brand: null,
-        material: null,
-        colour: null,
-        size: null,
+        category: nextCat || null,
+        sub_category: nextSub || null,
+        brand: nextBrand || null,
+        material: nextMat || null,
+        colour: nextCol || null,
+        size: nextSize || null,
         min_price: nextMin ? Math.floor(Number(nextMin)) : null,
         max_price: nextMax ? Math.floor(Number(nextMax)) : null,
         in_stock_only: false,
@@ -563,8 +668,15 @@ export const ProductDiscoveryPage: React.FC = () => {
       </div>
 
       {error && (
-        <div className="p-4 rounded-xl bg-[#252525] border border-[#C8B99A]/60 text-sm text-[#F3EFE7]">
-          {error}
+        <div className="p-4 rounded-xl bg-[#252525] border border-[#C8B99A]/60 text-sm text-[#F3EFE7] flex flex-wrap items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void runSearch(page, true)}
+            className="px-3 py-1.5 rounded-lg bg-[#C8B99A] text-[#151515] font-semibold text-xs hover:bg-[#F3EFE7] transition-colors"
+          >
+            Retry
+          </button>
         </div>
       )}
 

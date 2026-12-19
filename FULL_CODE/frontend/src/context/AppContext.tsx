@@ -37,6 +37,12 @@ export type { NavVoiceLang, NavVoiceState }
 
 export interface DiscoveryVoiceCommand {
   query?: string
+  category?: string
+  subCategory?: string
+  brand?: string
+  material?: string
+  colour?: string
+  size?: string
   minPrice?: string
   maxPrice?: string
   sortBy?: 'relevance' | 'price_asc' | 'price_desc' | 'rating_desc'
@@ -118,9 +124,23 @@ const INITIAL_NAV_VOICE_SNAPSHOT: NavVoiceSnapshot = {
 
 const AppContext = createContext<AppContextValue | undefined>(undefined)
 
+const VALID_VIEWS: AppView[] = ['landing', 'discover', 'compare', 'chat']
+
+function loadPersistedView(): AppView {
+  try {
+    const saved = typeof window !== 'undefined' ? window.sessionStorage.getItem('nocap:active_view') : null
+    if (saved && VALID_VIEWS.includes(saved as AppView)) {
+      return saved as AppView
+    }
+  } catch {
+    // ignore storage access issues
+  }
+  return 'landing'
+}
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [view, setViewRaw] = useState<AppView>('landing')
-  const viewRef = useRef<AppView>('landing')
+  const [view, setViewRaw] = useState<AppView>(() => loadPersistedView())
+  const viewRef = useRef<AppView>(view)
   viewRef.current = view
 
   const [health, setHealth] = useState<SystemHealth | null>(null)
@@ -156,6 +176,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     viewRef.current = nextView
     setViewRaw(nextView)
+    try {
+      window.sessionStorage.setItem('nocap:active_view', nextView)
+    } catch {
+      // ignore storage issues
+    }
   }, [])
 
   const navWantedRef = useRef(false)
@@ -186,7 +211,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [])
 
   const triggerDiscoveryCommand = useCallback((cmd: Omit<DiscoveryVoiceCommand, 'nonce'>) => {
-    setDiscoveryCommand({ ...cmd, nonce: Date.now() })
+    setDiscoveryCommand({ ...cmd, nonce: Date.now() + Math.random() })
   }, [])
 
   const refreshHealth = useCallback(async () => {
@@ -457,8 +482,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return
       }
 
-      // 2. PRODUCT_SEARCH -> populate Product Discovery search bar and display matching products on Product Discovery
-      if (intent.category === 'PRODUCT_SEARCH' && intent.targetView === 'discover' && intent.searchQuery === '') {
+      // 2. PRODUCT_SEARCH -> populate Product Discovery search bar/filters and display matching products on Product Discovery
+      const hasFilterConstraint = Boolean(
+        intent.searchMinPrice ||
+          intent.searchMaxPrice ||
+          intent.searchCategory ||
+          intent.searchSubCategory ||
+          intent.searchBrand ||
+          intent.searchMaterial ||
+          intent.searchColour ||
+          intent.searchSize,
+      )
+
+      if (
+        intent.category === 'PRODUCT_SEARCH' &&
+        intent.targetView === 'discover' &&
+        intent.searchQuery === '' &&
+        !hasFilterConstraint
+      ) {
         triggerDiscoveryCommand({ query: '', reset: true })
         setView('discover')
         const clearedMsg = 'Cleared search and showing all products in Product Discovery.'
@@ -473,7 +514,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return
       }
 
-      if (intent.category === 'PRODUCT_SEARCH' && (intent.searchQuery || intent.searchThisProduct || intent.showMoreProducts)) {
+      if (
+        intent.category === 'PRODUCT_SEARCH' &&
+        (intent.searchQuery || hasFilterConstraint || intent.searchThisProduct || intent.showMoreProducts)
+      ) {
         let effectiveQuery = (intent.searchQuery || '').trim()
         if (intent.searchThisProduct) {
           const activeProd = st.inspectedProduct || st.discoveryResults[0]
@@ -502,8 +546,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setInspectedProduct(null)
         setChatLoading(true)
         setChatError(null)
-        executionStageCbRef.current?.(`Searching ${effectiveQuery}...`)
-        setNavVoiceFeedback(`Searching ${effectiveQuery}...`)
+        const stageLabel = effectiveQuery || [intent.searchColour, intent.searchSize, intent.searchMaterial].filter(Boolean).join(' ') || 'catalogue'
+        executionStageCbRef.current?.(`Searching ${stageLabel}...`)
+        setNavVoiceFeedback(`Searching ${stageLabel}...`)
 
         try {
           const minPriceNum = intent.searchMinPrice ? Number(intent.searchMinPrice) : null
@@ -515,6 +560,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           let searchRes = await api.searchProducts(
             {
               query: resolvedQuery,
+              category: intent.searchCategory || null,
+              sub_category: intent.searchSubCategory || null,
+              brand: intent.searchBrand || null,
+              material: intent.searchMaterial || null,
+              colour: intent.searchColour || null,
+              size: intent.searchSize || null,
               min_price: minP,
               max_price: maxP,
               sort_by: 'relevance',
@@ -524,7 +575,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             abortCtrl.signal,
           )
 
-          if ((searchRes.total || 0) === 0) {
+          if ((searchRes.total || 0) === 0 && resolvedQuery) {
             const singular =
               /es$/i.test(resolvedQuery) && resolvedQuery.length > 4
                 ? resolvedQuery.slice(0, -2)
@@ -535,6 +586,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               const altRes = await api.searchProducts(
                 {
                   query: singular,
+                  category: intent.searchCategory || null,
+                  sub_category: intent.searchSubCategory || null,
+                  brand: intent.searchBrand || null,
+                  material: intent.searchMaterial || null,
+                  colour: intent.searchColour || null,
+                  size: intent.searchSize || null,
                   min_price: minP,
                   max_price: maxP,
                   sort_by: 'relevance',
@@ -557,12 +614,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             .filter((id): id is string => Boolean(id && id.trim()))
           crossPageContextRef.current = {
             productIds: matchedPids.slice(0, 12),
-            query: resolvedQuery,
+            query: resolvedQuery || stageLabel,
           }
 
           setDiscoveryResults(searchRes.items)
           triggerDiscoveryCommand({
             query: resolvedQuery,
+            category: intent.searchCategory,
+            subCategory: intent.searchSubCategory,
+            brand: intent.searchBrand,
+            material: intent.searchMaterial,
+            colour: intent.searchColour,
+            size: intent.searchSize,
             minPrice: intent.searchMinPrice,
             maxPrice: intent.searchMaxPrice,
             reset: true,
@@ -570,16 +633,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           })
           setView('discover')
 
-          const budgetNote = intent.searchMaxPrice
-            ? ` under ₹${Number(intent.searchMaxPrice).toLocaleString('en-IN')}`
-            : intent.searchMinPrice
-              ? ` above ₹${Number(intent.searchMinPrice).toLocaleString('en-IN')}`
-              : ''
+          const filterNotes = [
+            intent.searchMaterial ? `material ${intent.searchMaterial}` : '',
+            intent.searchColour ? `colour ${intent.searchColour}` : '',
+            intent.searchSize ? `size ${intent.searchSize}` : '',
+            intent.searchMaxPrice ? `under ₹${Number(intent.searchMaxPrice).toLocaleString('en-IN')}` : '',
+            intent.searchMinPrice ? `above ₹${Number(intent.searchMinPrice).toLocaleString('en-IN')}` : '',
+          ].filter(Boolean)
+          const filterSuffix = filterNotes.length > 0 ? ` (${filterNotes.join(', ')})` : ''
+          const targetDesc = resolvedQuery ? `"${resolvedQuery}"${filterSuffix}` : filterNotes.join(', ') || 'all products'
 
           const verifiedMsg =
             searchRes.total > 0
-              ? `Opened Product Discovery and loaded ${searchRes.total} verified result(s) for "${resolvedQuery}"${budgetNote}.`
-              : `Opened Product Discovery for "${resolvedQuery}"${budgetNote}. No matching products exist in our verified catalogue.`
+              ? `Opened Product Discovery and loaded ${searchRes.total} verified result(s) for ${targetDesc}.`
+              : `Opened Product Discovery for ${targetDesc}. No matching products exist in our verified catalogue.`
 
           appendLocalTurn(trimmed, verifiedMsg)
           setNavVoiceFeedback(verifiedMsg)

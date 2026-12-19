@@ -1,9 +1,13 @@
 """Catalogue Loader & Hybrid Vector/Lexical Index for NOCAP CART."""
 from __future__ import annotations
 
+import base64
 import csv
+import io
 import json
 import re
+import tempfile
+import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -356,3 +360,46 @@ class CatalogueIndex:
             "desc_hits": desc_hits,
             "matched_subcategories": sorted(matched_subs),
         }
+
+
+def decode_dataset_b64_bytes(raw_b64: str | bytes) -> bytes:
+    """Decode standard or URL-safe Base64 dataset content while fixing missing/extra padding."""
+    text = raw_b64.decode("utf-8", errors="ignore") if isinstance(raw_b64, (bytes, bytearray)) else str(raw_b64)
+    text = text.strip()
+    if text.startswith("data:") and ";base64," in text[:128]:
+        text = text.split(";base64,", 1)[1]
+    clean = re.sub(r"\s+", "", text).replace("-", "+").replace("_", "/").rstrip("=")
+    if not clean:
+        raise ValueError("Empty dataset.b64 payload.")
+    pad_len = (-len(clean)) % 4
+    if pad_len == 1:
+        raise ValueError("Malformed Base64 dataset length (mod 4 == 1).")
+    return base64.b64decode(clean + ("=" * pad_len), validate=True)
+
+
+def extract_dataset_b64_to_dir(b64_source: str | Path, target_dir: Optional[Path] = None) -> Path:
+    """Safely decode dataset.b64 ZIP archive into a directory containing catalogue.csv and policy.md."""
+    out_dir = target_dir or (Path(tempfile.gettempdir()) / "nocap_cart_dataset")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cat_out = out_dir / "catalogue.csv"
+    pol_out = out_dir / "policy.md"
+
+    raw_payload: str | bytes
+    if isinstance(b64_source, Path) or (isinstance(b64_source, str) and len(b64_source) < 512 and Path(b64_source).is_file()):
+        raw_payload = Path(b64_source).read_bytes()
+    else:
+        raw_payload = b64_source
+
+    zip_bytes = decode_dataset_b64_bytes(raw_payload)
+    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            member_name = Path(info.filename).name
+            if member_name in ("catalogue.csv", "policy.md"):
+                dest = out_dir / member_name
+                dest.write_bytes(zf.read(info.filename))
+
+    if not cat_out.is_file() or not pol_out.is_file():
+        raise FileNotFoundError("Decoded dataset.b64 archive did not contain catalogue.csv and policy.md.")
+    return out_dir

@@ -24,7 +24,8 @@ STOPWORDS = set(
     can ghar aayega chalega lagega lagta dhul jayega sabse sasta sasti saste mehenga
     mehnga mehenge cheapest costliest lowest expensive long good best top rated high
     within range any some something there you sell carry offer
-    now okay alright well previously searched earlier""".split()
+    now okay alright well previously searched earlier
+    suggest suggestions recommend recommends recommendation recommendations explore prefer choose pick""".split()
 )
 
 # Phrases checked against the real catalogue (never short-circuited without verification)

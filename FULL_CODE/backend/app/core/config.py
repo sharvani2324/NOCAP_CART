@@ -35,6 +35,8 @@ class Settings(BaseSettings):
 
     allow_local_catalogue_fallback: bool = Field(default=True)
     nocap_data_dir: str = Field(default="")
+    dataset_b64: str = Field(default="")
+    dataset_b64_path: str = Field(default="")
 
     enable_local_models: bool = Field(default=False)
     embedding_model_path: str = Field(default="")
@@ -45,10 +47,11 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> List[str]:
         origins = [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
-        if self.frontend_url:
-            fu = self.frontend_url.strip().rstrip("/")
-            if fu and fu not in origins:
-                origins.append(fu)
+        for extra in (self.frontend_url, "https://cheery-babka-85ff0f.netlify.app"):
+            if extra:
+                clean = extra.strip().rstrip("/")
+                if clean and clean not in origins:
+                    origins.append(clean)
         return origins or ["http://localhost:5173"]
 
     @property
@@ -70,6 +73,28 @@ class Settings(BaseSettings):
         for path in candidates:
             if (path / "catalogue.csv").is_file() and (path / "policy.md").is_file():
                 return path
+
+        from app.retrieval.catalogue_loader import extract_dataset_b64_to_dir
+
+        b64_candidates = []
+        if self.dataset_b64.strip():
+            b64_candidates.append(self.dataset_b64.strip())
+        if self.dataset_b64_path.strip():
+            b64_candidates.append(Path(self.dataset_b64_path.strip()))
+        b64_candidates.extend(
+            [
+                REPO_ROOT / "dataset.b64",
+                FULL_CODE_DIR / "dataset.b64",
+                BACKEND_DIR / "dataset.b64",
+            ]
+        )
+        for src in b64_candidates:
+            if isinstance(src, Path) and not src.is_file():
+                continue
+            try:
+                return extract_dataset_b64_to_dir(src)
+            except Exception:
+                continue
         return None
 
     def resolve_evaluator_path(self) -> Path | None:

@@ -52,6 +52,12 @@ export interface ClassifiedIntent {
   searchQuery?: string
   searchMinPrice?: string
   searchMaxPrice?: string
+  searchCategory?: string
+  searchSubCategory?: string
+  searchBrand?: string
+  searchMaterial?: string
+  searchColour?: string
+  searchSize?: string
   comparisonPlan?: ComparisonPlan
 }
 
@@ -210,14 +216,36 @@ function matchImplementedSection(norm: string): AppView | undefined {
   return undefined
 }
 
+const DISCOVERY_COLOURS = [
+  'black', 'white', 'grey', 'gray', 'blue', 'pink', 'green', 'red', 'purple',
+  'brown', 'navy', 'beige', 'teal', 'orange', 'maroon', 'tan', 'yellow', 'olive',
+  'cream', 'silver', 'charcoal', 'lavender', 'peach', 'gold', 'assorted',
+]
+
+const DISCOVERY_MATERIALS = [
+  'triply stainless steel', 'hard anodised aluminium', 'cotton denim', 'cotton blend',
+  'cotton silk', 'silk blend', 'natural rubber', 'stainless steel', 'stretch denim',
+  'non-stick aluminium', 'pp plastic', 'abs plastic', 'cast iron', 'synthetic leather',
+  'faux leather', 'plush polyester', 'opal glass', 'neoprene coated', 'rubber coated',
+  'metal mesh', 'pvc coated', 'carbon fibre', 'cotton', 'linen', 'polyester', 'rayon',
+  'fleece', 'glass', 'steel', 'tpe', 'pvc', 'melamine', 'nylon', 'canvas', 'neoprene',
+  'aluminium', 'silicone', 'denim', 'leather', 'wood', 'jute', 'silk',
+]
+
 function extractDiscoverySearchParams(phrase: string): {
   query: string
   minPrice?: string
   maxPrice?: string
+  material?: string
+  colour?: string
+  size?: string
 } {
   let working = phrase.trim()
   let minPrice: string | undefined
   let maxPrice: string | undefined
+  let material: string | undefined
+  let colour: string | undefined
+  let size: string | undefined
 
   const underMatch = working.match(
     /\b(?:under|below|less\s+than|up\s+to|within|max(?:imum)?)\s*(?:₹|rs\.?|inr)?\s*([\d,]+)(?:\s*(?:rupees?|rupay|rs\.?|inr))?/i,
@@ -243,18 +271,62 @@ function extractDiscoverySearchParams(phrase: string): {
     working = working.replace(aboveMatch[0], ' ')
   }
 
+  // Material extraction ("made of cotton", "products in stainless steel")
+  const madeOfMatch = working.match(/\b(?:made\s+(?:out\s+)?of|with\s+material|material(?:\s+of)?)\s+([a-z0-9\-\s]{2,30}?)(?=\s+(?:under|below|above|over|in|for|with|and)\b|$)/i)
+  for (const mat of DISCOVERY_MATERIALS) {
+    const matRx = new RegExp(`\\b${mat.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')}\\b`, 'i')
+    if (madeOfMatch && matRx.test(madeOfMatch[1])) {
+      material = mat
+      working = working.replace(madeOfMatch[0], ' ')
+      break
+    }
+    if (/\b(?:made\s+of|material)\b/i.test(working) && matRx.test(working)) {
+      material = mat
+      working = working.replace(matRx, ' ').replace(/\b(?:made\s+(?:out\s+)?of|material)\b/gi, ' ')
+      break
+    }
+  }
+
+  // Colour extraction ("by colour black", "black colour")
+  const explicitColourMatch = working.match(/\b(?:by\s+)?colou?rs?\s+(?:is\s+|as\s+)?([a-z]+)\b/i)
+  if (explicitColourMatch) {
+    const cand = explicitColourMatch[1].toLowerCase()
+    if (DISCOVERY_COLOURS.includes(cand)) {
+      colour = cand === 'gray' ? 'grey' : cand
+      working = working.replace(explicitColourMatch[0], ' ')
+    }
+  }
+  if (!colour) {
+    const suffixColourMatch = working.match(/\b([a-z]+)\s+colou?rs?\b/i)
+    if (suffixColourMatch && DISCOVERY_COLOURS.includes(suffixColourMatch[1].toLowerCase())) {
+      const cand = suffixColourMatch[1].toLowerCase()
+      colour = cand === 'gray' ? 'grey' : cand
+      working = working.replace(suffixColourMatch[0], ' ')
+    }
+  }
+
+  // Size extraction ("by size M", "size 32", "size UK 8", "size 2-3Y")
+  const sizeMatch = working.match(/\b(?:by\s+)?sizes?\s+(uk\s*\d+|\d+\s*-\s*\d+\s*y|xxl|xl|xs|[sml]|\d{2})\b/i)
+  if (sizeMatch) {
+    size = sizeMatch[1].replace(/\s+/g, ' ').toUpperCase()
+    working = working.replace(sizeMatch[0], ' ')
+  }
+
   const cleanQuery = working
-    .replace(/^(?:for|me|all|some|available|a|an|the|products?|items?)\s+/i, '')
-    .replace(/\b(?:of|thickness|worth|rupees?|rupay|mein|wala|wali|wale|please|kindly|there)\b/gi, ' ')
+    .replace(/\b(?:by|for|me|all|some|available|a|an|the|products?|items?)\b/gi, ' ')
+    .replace(/\b(?:of|made|thickness|worth|rupees?|rupay|mein|wala|wali|wale|please|kindly|there)\b/gi, ' ')
     .replace(/\b(?:in\s+(?:it|the\s+catalogue|the\s+catalog|catalogue|catalog)|from\s+(?:the\s+)?(?:catalogue|catalog))\b/gi, ' ')
-    .replace(/^(?:a|an|the)\s+/i, '')
     .replace(/\s+/g, ' ')
     .trim()
 
+  const hasStructuredOnly = Boolean(minPrice || maxPrice || material || colour || size)
   return {
-    query: cleanQuery || phrase.trim(),
+    query: cleanQuery || (hasStructuredOnly ? '' : phrase.trim()),
     minPrice,
     maxPrice,
+    material,
+    colour,
+    size,
   }
 }
 
@@ -467,6 +539,9 @@ export function classifyIntent(rawText: string, ctx: IntentContext): ClassifiedI
         searchQuery: params.query,
         searchMinPrice: params.minPrice,
         searchMaxPrice: params.maxPrice,
+        searchMaterial: params.material,
+        searchColour: params.colour,
+        searchSize: params.size,
       }
     }
   }
@@ -486,7 +561,30 @@ export function classifyIntent(rawText: string, ctx: IntentContext): ClassifiedI
         searchQuery: params.query,
         searchMinPrice: params.minPrice,
         searchMaxPrice: params.maxPrice,
+        searchMaterial: params.material,
+        searchColour: params.colour,
+        searchSize: params.size,
       }
+    }
+  }
+
+  // Filter commands ("Filter products by colour black", "Filter products by size M", "Filter by material cotton")
+  const filterCommandMatch = stripped.match(
+    /^(?:filter|narrow\s+down|refine)\s+(?:(?:the\s+)?products?\s+)?(.+)$/i,
+  )
+  if (filterCommandMatch) {
+    const params = extractDiscoverySearchParams(filterCommandMatch[1])
+    return {
+      category: 'PRODUCT_SEARCH',
+      raw,
+      normalized: norm,
+      targetView: 'discover',
+      searchQuery: params.query,
+      searchMinPrice: params.minPrice,
+      searchMaxPrice: params.maxPrice,
+      searchMaterial: params.material,
+      searchColour: params.colour,
+      searchSize: params.size,
     }
   }
 
@@ -499,6 +597,29 @@ export function classifyIntent(rawText: string, ctx: IntentContext): ClassifiedI
       raw,
       normalized: norm,
       targetView: matchedSection,
+    }
+  }
+
+  // Brand or category navigation ("Navigate to Samsung products", "Navigate to Padvi products", "Go to Footwear products")
+  const navBrandOrProductsMatch = stripped.match(
+    /^(?:take\s+me(?:\s+back)?\s+to|navigate(?:\s+me)?\s+to|go(?:\s+back)?\s+to|switch\s+to|visit|bring\s+me\s+to|open)\s+(?:all\s+|the\s+)?(.+?)\s+(?:products?|items?|collection|category|brand)\b/i,
+  )
+  if (
+    navBrandOrProductsMatch &&
+    !/\b(?:cart|basket|bag|checkout|orders?|order\s+history|settings|profile|account)\b/i.test(stripped)
+  ) {
+    const params = extractDiscoverySearchParams(navBrandOrProductsMatch[1])
+    return {
+      category: 'PRODUCT_SEARCH',
+      raw,
+      normalized: norm,
+      targetView: 'discover',
+      searchQuery: params.query,
+      searchMinPrice: params.minPrice,
+      searchMaxPrice: params.maxPrice,
+      searchMaterial: params.material,
+      searchColour: params.colour,
+      searchSize: params.size,
     }
   }
 
@@ -573,6 +694,9 @@ export function classifyIntent(rawText: string, ctx: IntentContext): ClassifiedI
       searchQuery: params.query,
       searchMinPrice: params.minPrice,
       searchMaxPrice: params.maxPrice,
+      searchMaterial: params.material,
+      searchColour: params.colour,
+      searchSize: params.size,
     }
   }
 
@@ -593,6 +717,9 @@ export function classifyIntent(rawText: string, ctx: IntentContext): ClassifiedI
       searchQuery: params.query,
       searchMinPrice: params.minPrice,
       searchMaxPrice: params.maxPrice,
+      searchMaterial: params.material,
+      searchColour: params.colour,
+      searchSize: params.size,
     }
   }
 
@@ -626,6 +753,9 @@ export function classifyIntent(rawText: string, ctx: IntentContext): ClassifiedI
       searchQuery: params.query,
       searchMinPrice: params.minPrice,
       searchMaxPrice: params.maxPrice,
+      searchMaterial: params.material,
+      searchColour: params.colour,
+      searchSize: params.size,
     }
   }
 

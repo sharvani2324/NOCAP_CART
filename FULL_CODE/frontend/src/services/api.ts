@@ -8,12 +8,42 @@ import type {
   SystemHealth,
 } from '../types'
 
-const rawBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || 'http://localhost:8000'
+const envBase = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim()
+const isLocalBrowser =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+const fallbackBase = isLocalBrowser ? 'http://localhost:8000' : 'https://nocap-cart-api.onrender.com'
+const rawBase =
+  envBase && (isLocalBrowser || !/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(envBase))
+    ? envBase
+    : fallbackBase
 export const API_BASE_URL = rawBase.replace(/\/+$/, '')
+
+async function fetchWithRetry(url: string, init: RequestInit, allowRetry: boolean): Promise<Response> {
+  const maxAttempts = allowRetry ? 2 : 1
+  let lastErr: unknown
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await fetch(url, init)
+      if (allowRetry && attempt < maxAttempts && (res.status === 502 || res.status === 503 || res.status === 504)) {
+        await new Promise((r) => setTimeout(r, 1200))
+        continue
+      }
+      return res
+    } catch (err) {
+      lastErr = err
+      if (!allowRetry || attempt >= maxAttempts || (err instanceof DOMException && err.name === 'AbortError')) {
+        throw err
+      }
+      await new Promise((r) => setTimeout(r, 1200))
+    }
+  }
+  throw lastErr
+}
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 30000)
+  const timeout = setTimeout(() => controller.abort(), 65000)
   const externalSignal = options?.signal
   const onExternalAbort = () => controller.abort()
   if (externalSignal) {
@@ -24,14 +54,20 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     }
   }
   try {
-    const res = await fetch(`${API_BASE_URL}${path}`, {
-      ...options,
-      signal: controller.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(options?.headers || {}),
+    const method = (options?.method || 'GET').toUpperCase()
+    const allowRetry = method === 'GET' || path === '/api/products/search'
+    const res = await fetchWithRetry(
+      `${API_BASE_URL}${path}`,
+      {
+        ...options,
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(options?.headers || {}),
+        },
       },
-    })
+      allowRetry,
+    )
     if (!res.ok) {
       let detail = `HTTP ${res.status}`
       try {
