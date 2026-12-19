@@ -113,3 +113,7 @@ start-nocap-cart.bat
 FULL_CODE/.git-backup/
 
 README.zip
+
+# Submission and frontend build archives
+/ZE26R36_RT-03.zip
+FULL_CODE/frontend/dist.zip
